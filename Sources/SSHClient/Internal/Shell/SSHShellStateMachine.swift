@@ -2,8 +2,9 @@ import Foundation
 import NIO
 
 enum SSHShellEvent {
-    case requestStart(Channel, Promise<Void>)
+    case requestStart(Channel, Promise<Void>, SSHPseudoTerminal?)
     case requestWrite(Data, Promise<Void>)
+    case requestResize(SSHWindowSize, Promise<Void>)
     case requestClosing(Promise<Void>)
     case started
     case read(Data)
@@ -13,7 +14,8 @@ enum SSHShellEvent {
 enum SSHShellAction {
     case write(Data, Channel, Promise<Void>)
     case close(Channel)
-    case start(Channel)
+    case start(Channel, SSHPseudoTerminal?)
+    case resize(SSHWindowSize, Channel, Promise<Void>)
     case dataAvailable(Data)
     case callPromise(Promise<Void>, Result<Void, Error>)
     case none
@@ -58,10 +60,12 @@ struct SSHShellStateMachine {
         switch internalState {
         case .idle:
             switch event {
-            case .requestStart(let channel, let promise):
+            case .requestStart(let channel, let promise, let pty):
                 internalState = .starting(channel, promise)
-                return .start(channel)
+                return .start(channel, pty)
             case .requestWrite(_, let promise):
+                return .callPromise(promise, .failure(SSHShellError.requireConnection))
+            case .requestResize(_, let promise):
                 return .callPromise(promise, .failure(SSHShellError.requireConnection))
             case .requestClosing(let promise):
                 return .callPromise(promise, .failure(SSHShellError.requireConnection))
@@ -74,9 +78,11 @@ struct SSHShellStateMachine {
             case .started:
                 internalState = .ready(channel)
                 return .callPromise(promise, .success(()))
-            case .requestStart(_, let promise):
+            case .requestStart(_, let promise, _):
                 return .callPromise(promise, .failure(SSHShellError.requireConnection))
             case .requestWrite(_, let promise):
+                return .callPromise(promise, .failure(SSHShellError.requireConnection))
+            case .requestResize(_, let promise):
                 return .callPromise(promise, .failure(SSHShellError.requireConnection))
             case .requestClosing(let promise):
                 internalState = .closing(promise)
@@ -89,10 +95,12 @@ struct SSHShellStateMachine {
             }
         case .ready(let channel):
             switch event {
-            case .requestStart(_, let promise):
+            case .requestStart(_, let promise, _):
                 return .callPromise(promise, .success(()))
             case .requestWrite(let data, let promise):
                 return .write(data, channel, promise)
+            case .requestResize(let size, let promise):
+                return .resize(size, channel, promise)
             case .requestClosing(let promise):
                 internalState = .closing(promise)
                 return .close(channel)
@@ -107,9 +115,11 @@ struct SSHShellStateMachine {
             }
         case .closing(let closingPromise):
             switch event {
-            case .requestStart(_, let promise):
+            case .requestStart(_, let promise, _):
                 return .callPromise(promise, .failure(SSHShellError.requireConnection))
             case .requestWrite(_, let promise):
+                return .callPromise(promise, .failure(SSHShellError.requireConnection))
+            case .requestResize(_, let promise):
                 return .callPromise(promise, .failure(SSHShellError.requireConnection))
             case .requestClosing(let promise):
                 promise.completeWith(closingPromise.futureResult)
@@ -125,9 +135,11 @@ struct SSHShellStateMachine {
             }
         case .failed(let error):
             switch event {
-            case .requestStart(_, let promise):
+            case .requestStart(_, let promise, _):
                 return .callPromise(promise, .failure(error))
             case .requestWrite(_, let promise):
+                return .callPromise(promise, .failure(error))
+            case .requestResize(_, let promise):
                 return .callPromise(promise, .failure(error))
             case .requestClosing(let promise):
                 // already closed
@@ -144,9 +156,11 @@ struct SSHShellStateMachine {
             }
         case .closed:
             switch event {
-            case .requestStart(_, let promise):
+            case .requestStart(_, let promise, _):
                 return .callPromise(promise, .failure(SSHShellError.requireConnection))
             case .requestWrite(_, let promise):
+                return .callPromise(promise, .failure(SSHShellError.requireConnection))
+            case .requestResize(_, let promise):
                 return .callPromise(promise, .failure(SSHShellError.requireConnection))
             case .requestClosing(let promise):
                 // already closed

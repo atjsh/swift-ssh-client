@@ -29,6 +29,13 @@ public extension SSHConnection {
         }
     }
 
+    func requestShell(pty: SSHPseudoTerminal,
+                      withTimeout timeout: TimeInterval? = nil) async throws -> SSHShell {
+        try await withTaskCancellationHandler { completion in
+            requestShell(pty: pty, withTimeout: timeout, completion: completion)
+        }
+    }
+
     func requestSFTPClient(withTimeout timeout: TimeInterval? = nil) async throws -> SFTPClient {
         try await withTaskCancellationHandler { completion in
             requestSFTPClient(withTimeout: timeout, completion: completion)

@@ -17,6 +17,7 @@ public class SSHShell: @unchecked Sendable, SSHSession {
 
     private let ioShell: IOSSHShell
     private let updateQueue: DispatchQueue
+    private let startupPTY: SSHPseudoTerminal?
 
     private var readListeners = BlockObserverHolder<Data>()
     private var closeListeners = BlockObserverHolder<SSHShellError?>()
@@ -33,9 +34,11 @@ public class SSHShell: @unchecked Sendable, SSHSession {
     // MARK: - Life Cycle
 
     init(ioShell: IOSSHShell,
-         updateQueue: DispatchQueue) {
+         updateQueue: DispatchQueue,
+         startupPTY: SSHPseudoTerminal?) {
         self.ioShell = ioShell
         self.updateQueue = updateQueue
+        self.startupPTY = startupPTY
         setupIOShell()
     }
 
@@ -60,7 +63,7 @@ public class SSHShell: @unchecked Sendable, SSHSession {
     // MARK: - SSHSession
 
     func start(in context: SSHSessionContext) {
-        ioShell.start(in: context)
+        ioShell.start(in: context, pty: startupPTY)
     }
 
     // MARK: - Public
@@ -71,6 +74,11 @@ public class SSHShell: @unchecked Sendable, SSHSession {
 
     public func close(completion: @escaping (Result<Void, Error>) -> Void) {
         ioShell.close().whenComplete(on: updateQueue, completion)
+    }
+
+    public func resize(to size: SSHWindowSize,
+                       completion: @escaping (Result<Void, Error>) -> Void) {
+        ioShell.resize(to: size).whenComplete(on: updateQueue, completion)
     }
 
     // MARK: - Internal

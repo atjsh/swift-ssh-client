@@ -64,6 +64,51 @@ class SSHAsyncTests: XCTestCase {
         XCTAssertTrue(isEnded)
         XCTAssertEqual(result, "Hello\n".data(using: .utf8)!)
     }
+
+    func testPTYShellResize() async throws {
+        let server = IOSSHShellServer(
+            expectedUsername: "user",
+            expectedPassword: "password",
+            host: "localhost",
+            port: 2234
+        )
+        try server.run()
+        defer {
+            server.end()
+        }
+
+        let connection = SSHConnection(
+            host: server.host,
+            port: server.port,
+            authentication: server.credentials
+        )
+        try await connection.start()
+
+        let terminal = SSHPseudoTerminal(
+            term: "xterm-256color",
+            size: .init(
+                terminalCharacterWidth: 100,
+                terminalRowHeight: 30,
+                terminalPixelWidth: 1000,
+                terminalPixelHeight: 600
+            ),
+            terminalModes: .init([.ECHO: 1])
+        )
+        let shell = try await connection.requestShell(pty: terminal)
+        try await shell.resize(
+            to: .init(
+                terminalCharacterWidth: 80,
+                terminalRowHeight: 24,
+                terminalPixelWidth: 720,
+                terminalPixelHeight: 480
+            )
+        )
+        try await shell.close()
+        await connection.cancel()
+
+        XCTAssertEqual(server.ptyRequests.count, 1)
+        XCTAssertEqual(server.windowChangeRequests.count, 1)
+    }
 }
 
 private actor ShellActor {

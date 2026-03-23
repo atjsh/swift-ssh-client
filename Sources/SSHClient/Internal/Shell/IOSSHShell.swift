@@ -22,9 +22,9 @@ class IOSSHShell {
 
     // MARK: - Public
 
-    func start(in context: SSHSessionContext) {
+    func start(in context: SSHSessionContext, pty: SSHPseudoTerminal?) {
         context.channel.eventLoop.execute {
-            self.trigger(.requestStart(context.channel, context.promise))
+            self.trigger(.requestStart(context.channel, context.promise, pty))
         }
     }
 
@@ -42,6 +42,16 @@ class IOSSHShell {
         let promise = eventLoop.makePromise(of: Void.self)
         return eventLoop.submit {
             self.trigger(.requestClosing(promise))
+        }
+        .flatMap { _ in
+            promise.futureResult
+        }
+    }
+
+    func resize(to size: SSHWindowSize) -> Future<Void> {
+        let promise = eventLoop.makePromise(of: Void.self)
+        return eventLoop.submit {
+            self.trigger(.requestResize(size, promise))
         }
         .flatMap { _ in
             promise.futureResult
@@ -66,8 +76,10 @@ class IOSSHShell {
             write(data, channel: channel, promise: promise)
         case .close(let channel):
             close(channel)
-        case .start(let channel):
-            startShell(channel)
+        case .start(let channel, let pty):
+            startShell(channel, pty: pty)
+        case .resize(let size, let channel, let promise):
+            resize(size, channel: channel, promise: promise)
         case .dataAvailable(let data):
             readHandler?(data)
         case .callPromise(let promise, let result):
@@ -94,10 +106,23 @@ class IOSSHShell {
         promise.completeWith(result)
     }
 
-    private func startShell(_ channel: Channel) {
+    private func resize(_ size: SSHWindowSize,
+                        channel: Channel,
+                        promise: Promise<Void>) {
+        let request = SSHChannelRequestEvent.WindowChangeRequest(
+            terminalCharacterWidth: size.terminalCharacterWidth,
+            terminalRowHeight: size.terminalRowHeight,
+            terminalPixelWidth: size.terminalPixelWidth,
+            terminalPixelHeight: size.terminalPixelHeight
+        )
+        channel.triggerUserOutboundEvent(request, promise: promise)
+    }
+
+    private func startShell(_ channel: Channel, pty: SSHPseudoTerminal?) {
         _ = channel.pipeline.addHandlers(
             [
                 StartShellHandler(
+                    pty: pty,
                     handler: { [weak self] in
                         self?.trigger(.started)
                     }

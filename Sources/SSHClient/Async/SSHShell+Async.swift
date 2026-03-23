@@ -34,4 +34,10 @@ public extension SSHShell {
             close(completion: completion)
         }
     }
+
+    func resize(to size: SSHWindowSize) async throws {
+        try await withCheckedResultContinuation { completion in
+            resize(to: size, completion: completion)
+        }
+    }
 }
